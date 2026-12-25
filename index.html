@@ -55,7 +55,7 @@ button:focus-visible{outline:2px solid #fff}
   </div>
   <div class="row">
     <button id="vs" aria-pressed="false">⚔️ معركة 2 لاعبين</button>
-    <button id="fly" aria-pressed="false">🌟 طيران</button>
+    <button id="aura" aria-pressed="false">🌟 هالة ساياجين</button>
     <button id="again" hidden>🔁 جولة جديدة</button>
   </div>
   <div class="row">
@@ -67,10 +67,9 @@ button:focus-visible{outline:2px solid #fff}
 </div>
 <button id="show" aria-label="إظهار الواجهة">👁</button>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747/selfie_segmentation.js" crossorigin="anonymous"></script>
 <script>
-const $=id=>document.getElementById(id),video=$('video'),cv=$('view'),g=cv.getContext('2d',{alpha:false,desynchronized:true});
-const TAU=Math.PI*2,MAX=250,TIPS=[4,8,12,16,20],PALM=[0,5,9,13,17],rnd=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const $=id=>document.getElementById(id),video=$('video'),cv=$('view'),g=cv.getContext('2d',{alpha:false});
+const TAU=Math.PI*2,MAX=1800,TIPS=[4,8,12,16,20],PALM=[0,5,9,13,17],rnd=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 let W=1,H=1,dpr=1,dprCap=2,mode='fire',time=0,last=0,frames=0,fpsAt=0,hudAt=0,Q=1,shake=0,sx=0,sy=0,flash=0,aberr=0,energy=0,n=0;
 let core=0,cx=0,cy=0,prevD=0,sep=0,cool=0,power=0,E,ready=false,busy=false,vt=-1,stream,facing='user',rec=null,recording=false,tracker,wake;
@@ -226,8 +225,8 @@ function onResults(res){
   let used=0;
   for(let l=0;l<list.length&&l<4;l++){
     const lm=list[l],mx=mapX(lm[9].x),my=oy+lm[9].y*dh;
-    let j=-1,best=1e9;
-    for(let m=0;m<4;m++){if(used&1<<m)continue;const o=hands[m],d=o.on?Math.hypot(o.x-mx,o.y-(my-FL.lift)):1e7+m;if(d<best){best=d;j=m}}
+    let j=0,best=1e9;
+    for(let m=0;m<4;m++){if(used&1<<m)continue;const o=hands[m],d=o.on?Math.hypot(o.x-mx,o.y-my):W*.35+m;if(d<best){best=d;j=m}}
     used|=1<<j;const h=hands[j];
     const dt=clamp((now-h.at)/1000,.008,.1);h.at=now;
     for(let i=0;i<63;i++){
@@ -241,10 +240,11 @@ function onResults(res){
     h.hist.push([now,size]);
     while(now-h.hist[0][0]>300)h.hist.shift();
     h.push=size/Math.min(...h.hist.map(e=>e[1]));
-    h.low=h.t[1]>H*.9||h.t[28]-h.t[1]>size*.35;
+    // قفل مرن: فقط عند أسفل الشاشة تماماً والأصابع غير مرفوعة
+    h.low=h.t[1]>H*.93&&h.t[28]>h.t[1]-size*.2;
     const c=h.low?'':classify(h.t);
     if(c===h.cand)h.k++;else{h.cand=c;h.k=1}
-    if(h.k>=2&&h.g!==c){
+    if(h.k>=(c?2:5)&&h.g!==c){
       const release=h.g==='fist'&&c==='open'&&h.charge>.3;
       h.g=c;
       if(release&&!V.on)strike(h.x,h.y,h.s,h.charge);
@@ -252,14 +252,15 @@ function onResults(res){
   }
   for(let j=0;j<4;j++)if(!(used&1<<j)){
     const h=hands[j];
-    if(!V.on&&h.on&&h.charge>.25&&h.push>1.15)strike(h.x,h.y,h.s,h.charge);
+    if(!h.on||now-h.at<180)continue; // فترة سماح
+    if(!V.on&&h.charge>.25&&h.push>1.15)strike(h.x,h.y,h.s,h.charge);
     h.on=false;
   }
 }
 
 function analyse(h,dt){
   const p=h.p,a=1-Math.exp(-dt*40);
-  for(let i=0;i<63;i++)p[i]+=(h.t[i]-(i%3===1?FL.lift:0)-p[i])*a;
+  for(let i=0;i<63;i++)p[i]+=(h.t[i]-p[i])*a;
   let x=0,y=0;
   for(let j=0;j<5;j++){x+=p[PALM[j]*3]/5;y+=p[PALM[j]*3+1]/5}
   h.s=Math.max(30,d3(p,0,9));
@@ -464,9 +465,8 @@ function background(){
   g.save();
   if(front){g.translate(W,0);g.scale(-1,1)}
   g.drawImage(video,ox,oy,dw,dh);
-  flyDraw(ox,oy,dw,dh);
   for(const h of hands){
-    if(V.on||FL.a>.01||!h.on||!h.g)continue;
+    if(!h.on||!h.g)continue;
     const bw=h.s*2.2,sh=h.s*.18,x=(front?W-h.x:h.x)-bw/2,amp=.035+h.charge*.08;
     for(let i=0;i<12;i++){
       const y=h.y-h.s*2.2+i*sh,off=Math.sin(time*15+i*1.3)*h.s*amp*Math.sin(Math.PI*(i+.5)/12);
@@ -497,56 +497,33 @@ function meter(){
   $('dock').classList.toggle('full',power>=1);
 }
 
-const input={image:video};
-let aiN=0;
-const done=()=>{busy=false},segNext=()=>{if(FL.on&&FL.seg&&(++aiN&1))return FL.seg.send(input)};
+const done=()=>{busy=false},input={image:video};
 
-/* ===== طيران خفيف ===== */
-const FL={on:false,a:0,lift:0,seg:null,has:false,n:0};
-const [per,cut,plate]=[0,1,2].map(()=>canvas(2,2)),sil=canvas(160,90),tiny=canvas(24,14);
-const [pc,cc,plc,sc,tc]=[per,cut,plate,sil,tiny].map(c=>c.getContext('2d'));
-function onSeg(r){
-  const vw=r.image.width,vh=r.image.height,m=r.segmentationMask;
-  if(!vw||!FL.on)return;
-  const w=Math.min(640,vw),h=Math.round(w*vh/vw);
-  if(per.width!==w||per.height!==h){for(const c of [per,cut,plate]){c.width=w;c.height=h}sil.height=Math.round(160*vh/vw);FL.has=false}
-  pc.globalCompositeOperation='copy';pc.drawImage(m,0,0,w,h);pc.globalCompositeOperation='source-in';pc.drawImage(r.image,0,0,w,h);
-  sc.globalCompositeOperation='copy';sc.drawImage(m,0,0,sil.width,sil.height);sc.globalCompositeOperation='source-in';sc.fillStyle=mode==='fire'?'#ffb300':'#1e7bff';sc.fillRect(0,0,sil.width,sil.height);
-  if(!FL.has||!(++FL.n&3)){
-    cc.globalCompositeOperation='copy';cc.drawImage(r.image,0,0,w,h);cc.globalCompositeOperation='destination-out';
-    cc.drawImage(sil,-w*.03,-h*.03,w*1.06,h*1.06);cc.drawImage(sil,0,0,w,h);
-    plc.globalAlpha=FL.has?.5:1;plc.drawImage(cut,0,0);tc.drawImage(plate,0,0,24,14);FL.has=true;
-  }
+/* ===== هالة ساياجين (تعتمد على نقاط اليد فقط) ===== */
+const A={on:false,x:0};
+const auraSpr={};
+for(const k of ['gold','ki'])auraSpr[k]=sprite(0,MODES[k].c+'00',.55,MODES[k].c+'00',.74,MODES[k].c+'88',.86,MODES[k].hi+'55',1,MODES[k].c+'00');
+function aura(dt,snd){
+  const k=mode==='fire'?'gold':'ki',M=MODES[k];
+  let x=0,c=0;for(const h of hands)if(h.on){x+=h.x;c++}
+  A.x+=((c?x/c:W/2)-A.x)*Math.min(1,dt*3);
+  const rx=Math.min(W*.42,H*.3),ry=H*.42,y=H*.62;
+  for(let i=0;i<3;i++){const s=1+i*.07+.035*Math.sin(time*9+i*2);g.globalAlpha=.55-i*.14;g.drawImage(auraSpr[k],A.x-rx*s,y-ry*s*1.04,rx*2*s,ry*2*s)}
+  for(let i=count(dt*70);i--;){const a=rnd(0,TAU);spawn(1,M.body,A.x+Math.cos(a)*rx*.75,y+Math.sin(a)*ry*.75,rnd(-20,20),-H*rnd(.5,.9),rnd(.4,.8),rnd(4,11))}
+  for(const h of hands)if(h.on&&!h.low){glow(M.halo,h.x,h.y,h.s*2.2,.6);glow(M.body,h.x,h.y,h.s*.9,.7)}
+  snd.gather=.45;
 }
-function flyDraw(ox,oy,dw,dh){
-  if(FL.a<.01||!FL.has)return;
-  g.globalAlpha=Math.min(1,FL.a*3);g.drawImage(tiny,ox,oy,dw,dh);g.drawImage(plate,ox,oy,dw,dh);
-  g.globalCompositeOperation='lighter';g.globalAlpha=FL.a*.5;
-  for(let k=1.14;k>1.02;k-=.05){const f=k+.015*Math.sin(time*23+k*40),ew=dw*f,eh=dh*f;g.drawImage(sil,ox-(ew-dw)/2,oy-FL.lift-(eh-dh)*.65,ew,eh)}
-  g.globalCompositeOperation='source-over';g.globalAlpha=Math.min(1,FL.a*3);g.drawImage(per,ox,oy-FL.lift,dw,dh);g.globalAlpha=1;
-}
-async function toggleFly(){
-  if(!ready)return;
-  if(!FL.seg){
-    ready=false;say('تحميل نموذج الطيران…');
-    try{
-      while(busy)await new Promise(r=>setTimeout(r,30));
-      const s=new SelfieSegmentation({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747/${f}`});
-      s.setOptions({modelSelection:1});s.onResults(onSeg);await s.initialize();FL.seg=s;say('');
-    }catch(e){console.error(e);say('تعذّر تحميل نموذج الطيران',3000)}
-    ready=true;if(!FL.seg)return;
-  }
-  FL.on=!FL.on;FL.has=false;if(FL.on&&V.on)toggleVS();
-  $('fly').setAttribute('aria-pressed',FL.on);
-}
+$('aura').onclick=()=>{A.on=!A.on;if(A.on&&V.on)toggleVS();A.x=W/2;$('aura').setAttribute('aria-pressed',A.on)};
 
 /* ===== معركة لاعبين ===== */
-const V={on:false,hp:[100,100],cd:[0,0],win:-1,fi:0,shot:[0,1].map(()=>({on:false,x:0,y:0,tx:0,ty:0,t:0,d:0,clash:false,E:null})),fire:Array.from({length:8},()=>({x:0,t:0}))};
+const V={on:false,hp:[100,100],cd:[0,0],win:-1,fi:0,shot:[0,1].map(()=>({on:false,x:0,y:0,tx:0,ty:0,t:0,d:0,clash:false,E:null})),fire:Array.from({length:4},()=>({x:0,t:0}))};
 function resetVS(){V.hp[0]=V.hp[1]=100;V.cd[0]=V.cd[1]=0;V.win=-1;for(const s of V.shot)s.on=false;for(const f of V.fire)f.t=0;n=0;$('again').hidden=true}
 function toggleVS(){
+  if(!tracker||!ready)return;
   V.on=!V.on;resetVS();waves.length=shots.length=0;core=0;
-  for(const h of hands)h.charge=0;
-  if(V.on){FL.on=false;$('fly').setAttribute('aria-pressed',false);if(facing==='user')$('flip').onclick()}
+  for(const h of hands){h.on=false;h.charge=0}
+  tracker.setOptions({maxNumHands:V.on?4:2});
+  if(V.on){A.on=false;$('aura').setAttribute('aria-pressed',false);if(facing==='user')$('flip').onclick()}
   $('vs').setAttribute('aria-pressed',V.on);
 }
 function fireShot(i,h,big){
@@ -559,42 +536,38 @@ function fireShot(i,h,big){
   blastSound(.5);navigator.vibrate?.(30);
 }
 function explode(x,y){
-  flash=.7;shake=28;waves.push({x,y,r:20,v:Math.max(W,H)*2,life:1,wait:0});burst(x,y,30,.6);impactSound(.6);
-  const f=V.fire[V.fi++%8];f.x=x;f.t=4;navigator.vibrate?.(120);
+  flash=.5;shake=22;waves.push({x,y,r:20,v:Math.max(W,H)*2,life:1,wait:0});burst(x,y,26,.4);impactSound(.6);
+  const f=V.fire[V.fi++%4];f.x=x;f.t=3.5;
 }
 function vsStep(dt,snd){
-  const base=E,P0=mode==='fire'?MODES.gold:MODES.ki;
+  const base=E;
   V.cd[0]-=dt;V.cd[1]-=dt;
   for(const h of hands){
     if(!h.on||h.low)continue;
-    const i=h.x<W/2?0:1;E=i?MODES.frz:P0;
+    const i=h.x<W/2?0:1;E=i?MODES.frz:mode==='fire'?MODES.gold:MODES.ki;
     if(h.g==='fist'){
-      h.charge=Math.min(1,h.charge+dt*.8);light(h.x,h.y,h.s*(.6+h.charge),.9);bolt(h.x,h.y,h.x+rnd(-2,2)*h.s,h.y+rnd(-2,2)*h.s,1+h.charge);
+      h.charge=Math.min(1,h.charge+dt*.8);light(h.x,h.y,h.s*(.6+h.charge),.9);
       snd.charge=Math.max(snd.charge,h.charge);if(h.push>1.2&&h.charge>.25)fireShot(i,h,true);
     }else if(h.g==='open'){light(h.x,h.y,h.s*.8,.8);fireShot(i,h,false)}
     else light(h.x,h.y,h.s*.3,.5);
   }
-  const [a,b]=V.shot;
   for(let i=0;i<2;i++){
     const s=V.shot[i];if(!s.on)continue;
     E=s.E;s.t+=dt;
-    const k=Math.min(1,s.t/.45),x=s.x+(s.tx-s.x)*k,y=s.y+(s.ty-s.y)*k,w=H*.04*rnd(.85,1.15);
+    const k=Math.min(1,s.t/.45),x=s.x+(s.tx-s.x)*k,y=s.y+(s.ty-s.y)*k,w=H*.035;
     beam(s.x,s.y,x,y,w*2,E.c,.3);beam(s.x,s.y,x,y,w,E.hi,.65);beam(s.x,s.y,x,y,w*.35,'#fff',1);light(x,y,w*1.6,1);
-    shake=Math.max(shake,5);
     if(!s.clash&&k===1){s.on=false;V.hp[1-i]=Math.max(0,V.hp[1-i]-s.d);E=MODES.red;explode(s.tx,s.ty)}
   }
+  const [a,b]=V.shot;
   if(a.on&&b.on&&a.clash&&a.t>.45){
-    const x=a.tx,y=a.ty,r=H*.09*rnd(.8,1.25);
-    E=MODES.gold;light(x,y,r,1);glow(ring,x,y,r*2*(1+a.t%.3),.8);
-    for(let j=0;j<4;j++)bolt(x,y,x+rnd(-3,3)*r,y+rnd(-3,3)*r,2);
-    shake=Math.max(shake,14);
+    const x=a.tx,y=a.ty,r=H*.08*(1+.12*Math.sin(time*30));
+    E=MODES.gold;light(x,y,r,1);bolt(x,y,x+rnd(-3,3)*r,y+rnd(-3,3)*r,2);shake=Math.max(shake,12);
     if(a.t>1.5){a.on=b.on=false;V.hp[0]=Math.max(0,V.hp[0]-4);V.hp[1]=Math.max(0,V.hp[1]-4);explode(x,y)}
   }
   for(const f of V.fire){
     if(f.t<=0)continue;
-    f.t-=dt;glow(MODES.red.halo,f.x,H,H*.16,Math.min(1,f.t)*.8);
-    for(let j=count(dt*30);j--;)spawn(0,MODES.fire.body,f.x+rnd(-40,40),H-rnd(0,20),rnd(-20,20),-rnd(80,240),rnd(.4,.9),rnd(14,34));
-    if(Math.random()<dt*5)spawn(2,MODES.fire.smoke,f.x+rnd(-30,30),H-40,rnd(-20,20),-rnd(50,110),rnd(1,2),rnd(30,55));
+    f.t-=dt;glow(MODES.red.halo,f.x,H,H*.15,Math.min(1,f.t)*.8);
+    for(let j=count(dt*18);j--;)spawn(0,MODES.fire.body,f.x+rnd(-35,35),H-rnd(0,20),rnd(-20,20),-rnd(80,220),rnd(.4,.9),rnd(14,30));
   }
   E=base;
   if(V.win<0&&(V.hp[0]<=0||V.hp[1]<=0)){V.win=V.hp[0]>0?0:V.hp[1]>0?1:2;for(const s of V.shot)s.on=false;$('again').hidden=false}
@@ -611,7 +584,7 @@ function vsHud(){
   }
   if(V.win>=0){g.font='900 46px Arial';g.fillText('K.O 💥',W/2,H*.4);g.font='700 20px Arial';g.fillText(V.win===2?'تعادل':'الفائز: اللاعب '+(V.win+1)+' 🏆',W/2,H*.4+40)}
 }
-$('vs').onclick=toggleVS;$('fly').onclick=toggleFly;$('again').onclick=resetVS;
+$('vs').onclick=toggleVS;$('again').onclick=resetVS;
 function loop(now){
   const dt=clamp((now-last)/1000,.001,.033);
   last=now;time+=dt;frames++;cool=Math.max(0,cool-dt);
@@ -620,13 +593,11 @@ function loop(now){
     if(fps<45){Q=Math.max(.45,Q-.15);if(Q<.7&&dprCap>1.5&&!recording){dprCap-=.5;resize()}}
     else if(fps>55)Q=Math.min(1,Q+.1);
   }
-  if(ready&&!busy&&video.readyState>1&&video.currentTime!==vt){vt=video.currentTime;busy=true;tracker.send(input).then(segNext).then(done,done)}
+  if(ready&&!busy&&video.readyState>1&&video.currentTime!==vt){vt=video.currentTime;busy=true;tracker.send(input).then(done,done)}
   g.setTransform(1,0,0,1,0,0);g.globalCompositeOperation='source-over';g.globalAlpha=1;
   g.fillStyle='#05070d';g.fillRect(0,0,cv.width,cv.height);
   sx=calm?0:rnd(-shake,shake);sy=calm?0:rnd(-shake,shake);shake*=Math.exp(-dt*7);
   g.setTransform(dpr,0,0,dpr,sx*dpr,sy*dpr);
-  FL.a+=((FL.on&&FL.has?1:0)-FL.a)*Math.min(1,dt*2);if(FL.a<.005)FL.a=0;
-  FL.lift=FL.a*H*(.14+.012*Math.sin(time*2.2));
   background();
   g.globalCompositeOperation='lighter';g.lineCap=g.lineJoin='round';
   energy*=Math.exp(-dt*3);
@@ -636,7 +607,7 @@ function loop(now){
     if(!V.on&&h.push>1.22&&h.charge>.25)strike(h.x,h.y,h.s,h.charge);
   }
   const snd={charge:0,gather:0,open:false,gun:false};
-  if(FL.a>.01){snd.gather=.5*FL.a;shake=Math.max(shake,FL.a*3);for(let i=count(FL.a);i--;)spawn(1,E.body,W*rnd(.2,.8),H,rnd(-40,40),-H*rnd(.7,1.3),rnd(.5,1),rnd(3,9))}
+  if(A.on)aura(dt,snd);
   if(V.on)vsStep(dt,snd);
   else{
   if(core>.25&&hands.some(h=>h.on&&h.push>1.22))strike(cx,cy,Math.max(hands[0].s,hands[1].s),core);
@@ -694,7 +665,7 @@ function say(t,ms){
 async function camera(){
   ready=false;
   stream?.getTracks().forEach(t=>t.stop());
-  stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:facing,width:{ideal:1280},height:{ideal:720},frameRate:{ideal:60}}});
+  stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:facing,width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}}});
   video.srcObject=stream;
   await video.play();
   for(const h of hands)h.on=false;
@@ -768,7 +739,7 @@ resize();setMode('fire');last=fpsAt=performance.now();requestAnimationFrame(loop
   if(!navigator.mediaDevices){say('الكاميرا تحتاج رابط HTTPS. ارفع الملف على استضافة ثم افتح الرابط.');return}
   try{
     tracker=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}`});
-    tracker.setOptions({maxNumHands:4,modelComplexity:0,minDetectionConfidence:.65,minTrackingConfidence:.6});
+    tracker.setOptions({maxNumHands:2,modelComplexity:0,minDetectionConfidence:.5,minTrackingConfidence:.5});
     tracker.onResults(onResults);
     await tracker.initialize();
     await camera();
